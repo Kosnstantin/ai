@@ -38,7 +38,8 @@ class McpController(http.Controller):
                     "jsonrpc": "2.0",
                     "id": payload.get("id"),
                     "error": {"code": -32000, "message": "Connection failed"},
-                }
+                },
+                status=401,
             )
         mcp_server_key = request.env["mcp.server.key"].sudo().browse(server_id)
         mcp_server_key = mcp_server_key.with_user(mcp_server_key.user_id.id)
