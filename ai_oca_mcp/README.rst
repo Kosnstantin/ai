@@ -30,11 +30,17 @@ Ai Oca Mcp
 
 This module exposes Odoo AI tools as an MCP (Model Context Protocol)
 server, allowing external AI clients such as n8n or custom agents to
-call Odoo functions via the standardized MCP protocol. Authentication is
-handled via per-client API keys.
+call Odoo functions through the standardized MCP protocol.
 
-Note: Claude Desktop requires OAuth 2.0, which is not supported directly
-by this module. An extension could be required.
+The server implements the streamable HTTP endpoint operations needed by
+tools-only MCP clients: ``initialize``, ``ping``, ``tools/list``, and
+``tools/call``. It is stateless and does not use server-sent events.
+Authentication is handled with per-client bearer keys; every call is
+executed as the Odoo user owning the key, so normal Odoo access rights
+and record rules apply.
+
+Only the generic tools selected by the administrator are exposed. OAuth
+2.0 authentication is not provided by this module.
 
 **Table of contents**
 
@@ -44,35 +50,52 @@ by this module. An extension could be required.
 Usage
 =====
 
-- Access in Developer mode
-- Go to ``AI > MCP Server``
-- Create a new MCP Server and add the ``generic`` tools you want to
-  expose
-- Click **Add Key** to generate a new API key for a client — the key is
-  only shown once
-- Use the provided URL and the generated key to configure your AI client
+Configure an MCP server
+-----------------------
 
-Connecting from n8n
--------------------
+- Open ``AI > MCP Server`` in developer mode and create a server.
+- Add the generic tools you want to expose.
+- Click **Add Key** to generate a client key. The key is shown only
+  once.
+- Assign each key to the intended Odoo user. Tool calls run with that
+  user's permissions.
 
-Use the MCP node with:
+The **URL** field is the MCP endpoint. It is derived from
+``web.base.url``; make sure that parameter is the public HTTPS URL
+clients use to reach Odoo.
+
+Bearer-token clients
+--------------------
+
+For clients that accept a static bearer token, use:
 
 - **URL**: the value shown in the ``URL`` field
 - **Authentication**: Bearer Token
 - **Token**: the generated API key
 
+OAuth-based clients require an additional authentication integration.
+
 Tool limitations
 ----------------
 
 Only tools of kind ``generic`` are supported. Tools requiring a record
-context (``generic_model``, ``record``) cannot be used via MCP.
+context (``generic_model``, ``record``) cannot be used through MCP.
 
-Security
---------
+Read-only access comes from the tools you expose and the key owner's
+permissions, not from a server setting. For a hard permission boundary,
+use a dedicated key owner whose Odoo access rights do not allow writes.
+
+Security and audit
+------------------
 
 Each client should have its own API key. Keys can be expired
-individually from the server form or from ``AI > MCP Server Log`` to
-audit all calls.
+individually from the server form. Use ``AI > MCP Server Log`` to audit
+calls.
+
+Always expose the endpoint over HTTPS in production. The key in the URL
+identifies the MCP server and the bearer token authorizes the client;
+either one is useless without the other, but both must still be treated
+as secrets.
 
 Bug Tracker
 ===========
