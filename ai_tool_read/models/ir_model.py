@@ -73,9 +73,7 @@ class IrModel(models.Model):
             field not in forbidden
             and field.type != "binary"
             and (field.store or name != "display_name")
-            and (
-                not field.groups or self.env.su or target.user_has_groups(field.groups)
-            )
+            and (not field.groups or self.env.su or self.user_has_groups(field.groups))
             and (
                 not field.relational
                 or self.env[field.comodel_name].check_access_rights(
@@ -111,9 +109,7 @@ class IrModel(models.Model):
                 or (not field.relational and not field.store and not field.compute)
             ):
                 raise UserError(
-                    self.env._(
-                        "Field '%(field)s' cannot be used in this search.", field=path
-                    )
+                    _("Field '%(field)s' cannot be used in this search.", field=path)
                 )
             if is_leaf:
                 if field.relational:
@@ -121,9 +117,7 @@ class IrModel(models.Model):
                 return False, field
             if not field.relational:
                 raise UserError(
-                    self.env._(
-                        "Field '%(field)s' cannot be used in this search.", field=path
-                    )
+                    _("Field '%(field)s' cannot be used in this search.", field=path)
                 )
             current_model = field.comodel_name
         return False, None
@@ -136,18 +130,18 @@ class IrModel(models.Model):
             if isinstance(term, str):
                 continue
             if not isinstance(term, list | tuple) or len(term) != 3:
-                raise UserError(self.env._("Invalid search domain."))
+                raise UserError(_("Invalid search domain."))
             field_path, operator, value = term
             if field_path in (0, 1):
                 continue
             if not isinstance(field_path, str):
-                raise UserError(self.env._("Invalid search domain."))
+                raise UserError(_("Invalid search domain."))
             comodel, leaf_field = self._ai_validate_field_path(
                 model, field_path, forbidden
             )
             if operator in ("any", "not any"):
                 if not comodel:
-                    raise UserError(self.env._("Invalid search domain."))
+                    raise UserError(_("Invalid search domain."))
                 self._ai_validate_domain(comodel, value or [], forbidden)
             elif leaf_field and leaf_field.relational:
                 # Text searches must use an explicit readable dot path instead
@@ -157,7 +151,7 @@ class IrModel(models.Model):
                     isinstance(operand, str | bytes) for operand in values
                 ):
                     raise UserError(
-                        self.env._(
+                        _(
                             "Field '%(field)s' cannot be used in this search.",
                             field=field_path,
                         )
@@ -171,19 +165,13 @@ class IrModel(models.Model):
             term = term.strip()
             if term:
                 path = term.split()[0]
-                parts = path.split(".")
                 self._ai_validate_field_path(model, path, forbidden)
-                root_field = self.env[model]._fields.get(parts[0])
-                # Ordering by a many2one follows the comodel's order rather
-                # than its id, which can expose hidden fields. Ordering by the
-                # relational id does not.
-                if (
-                    root_field
-                    and root_field.relational
-                    and not (len(parts) == 2 and parts[1] == "id")
-                ):
+                root_field = self.env[model]._fields.get(path.split(".")[0])
+                # Odoo 17 does not support ordering by a relational id.
+                # Ordering by the relation itself may expose hidden fields.
+                if root_field and root_field.relational:
                     raise UserError(
-                        self.env._(
+                        _(
                             "Field '%(field)s' cannot be used in this search.",
                             field=path,
                         )

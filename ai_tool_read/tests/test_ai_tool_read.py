@@ -102,7 +102,7 @@ class TestAiToolRead(TransactionCase):
         res = self._search_read(
             domain=[("parent_id", "=", self.partner.id)],
             fields=["name"],
-            order="parent_id.id",
+            order="id",
         )
         self.assertEqual([r["id"] for r in res["records"]], [child.id])
         for kwargs in (
@@ -113,6 +113,7 @@ class TestAiToolRead(TransactionCase):
             {"domain": [("child_ids", "any", [("email", "ilike", "tanaka")])]},
             {"order": "email"},
             {"order": "parent_id"},
+            {"order": "parent_id.id"},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(UserError):
                 self._search_read(**kwargs)

@@ -492,9 +492,9 @@ restricted fields are simply absent from the records.</p>
 <p>Domains and ordering may only use fields the agent may read. Use
 record ids or explicit readable relational paths for relations, for
 example <tt class="docutils literal"><span class="pre">[[&quot;parent_id&quot;,</span> <span class="pre">&quot;=&quot;,</span> 42]]</tt> or
-<tt class="docutils literal"><span class="pre">[[&quot;parent_id.name&quot;,</span> &quot;ilike&quot;, <span class="pre">&quot;acme&quot;]]</span></tt>. Ordering by a relation
-itself is rejected; use <tt class="docutils literal">parent_id.id</tt> when ordering by the related
-record id is intended.</p>
+<tt class="docutils literal"><span class="pre">[[&quot;parent_id.name&quot;,</span> &quot;ilike&quot;, <span class="pre">&quot;acme&quot;]]</span></tt>. Ordering by a relation is
+rejected. Odoo 17 does not support ordering by a relational id
+(<tt class="docutils literal">parent_id.id</tt>).</p>
 </li>
 </ol>
 <p>Example <tt class="docutils literal">search_read</tt> arguments:</p>
@@ -520,10 +520,10 @@ searches on a relational field itself
 (<tt class="docutils literal"><span class="pre">[(&quot;partner_id&quot;,</span> &quot;ilike&quot;, <span class="pre">&quot;...&quot;)]</span></tt>), because Odoo delegates them to
 the related model’s name search, whose searched fields cannot be
 audited. Use an explicit readable path such as <tt class="docutils literal">partner_id.name</tt>
-instead. Ordering by a relational field is rejected for the same reason,
-except by its technical id (<tt class="docutils literal">parent_id.id</tt>). Search-only fields with
-no computation are rejected because their search methods cannot be
-audited.</p>
+instead. Ordering by a relational field is rejected for the same reason.
+Odoo 17 does not support ordering by a relational id (<tt class="docutils literal">parent_id.id</tt>).
+Search-only fields with no computation are rejected because their search
+methods cannot be audited.</p>
 <p>Remaining limits:</p>
 <ul class="simple">
 <li><strong>Copied values.</strong> A value copied into another record is not linked to
