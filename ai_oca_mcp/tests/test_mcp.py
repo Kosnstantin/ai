@@ -2,10 +2,11 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 import json
+from unittest.mock import patch
 
 from freezegun import freeze_time
 
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests.common import HttpCase
 from odoo.tools import mute_logger
 
@@ -246,42 +247,30 @@ class TestMcp(HttpCase):
         self.assertIn("structuredContent", response["result"])
         self.assertEqual(response["result"]["structuredContent"]["date"], "2024-01-01")
 
-    def test_execute_tool_returns_error_when_tool_execution_raises_exception(self):
-        from unittest.mock import patch
-
-        with patch(
-            "odoo.addons.ai_tool.models.ai_tool.AiTool._execute_tool",
-            side_effect=Exception("Test execution error"),
+    def test_tool_error_for_the_person_is_shown(self):
+        with patch.object(
+            type(self.env.ref("ai_tool.current_date")),
+            "_execute_tool",
+            side_effect=UserError("Not allowed here"),
         ):
-            request = self.url_open(
-                f"/mcp/{self.server.key}",
-                data=json.dumps(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": "1",
-                        "method": "tools/call",
-                        "params": {
-                            "name": "get_date",
-                            "arguments": {},
-                        },
-                    }
-                ),
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self.security_key}",
-                },
-            )
-        self.assertEqual(request.status_code, 200)
-        response = json.loads(request.content.decode("utf-8"))
-        self.assertNotIn("result", response)
-        self.assertIn("error", response)
-        self.assertEqual(response["error"]["message"], "Test execution error")
+            response = self.call_tool()
+        self.assertEqual(response["error"]["message"], "Not allowed here")
 
+    def test_unexpected_error_is_not_shown(self):
+        with (
+            patch.object(
+                type(self.env.ref("ai_tool.current_date")),
+                "_execute_tool",
+                side_effect=RuntimeError("relation secret_table does not exist"),
+            ),
+            mute_logger("odoo.addons.ai_oca_mcp.models.mcp_server_key"),
+        ):
+            response = self.call_tool()
+        self.assertNotIn("secret_table", response["error"]["message"])
         log = self.env["mcp.server.log"].search(
-            [("server_id", "=", self.server.id)], order="id desc", limit=1
+            [("server_key_id", "=", self.server.key_ids.id)], limit=1
         )
-        self.assertTrue(log)
-        self.assertEqual(log.error, "Test execution error")
+        self.assertNotIn("secret_table", log.error)
 
     @mute_logger("odoo.models", "odoo.addons.base.models.ir_rule")
     def test_internal_user_access(self):
@@ -552,3 +541,26 @@ class TestMcp(HttpCase):
         key.with_user(user).expire_key()
         self.assertEqual(key.state, "expired")
         self.assertIn("error", self._initialize(security_key=secret, status=401))
+
+    def mcp(self, method, secret=None, params=None, server=None):
+        """Call the MCP endpoint; returns the HTTP response."""
+        server = server or self.server
+        return self.url_open(
+            f"/mcp/{server.key}",
+            data=json.dumps(
+                {"jsonrpc": "2.0", "id": "1", "method": method, "params": params or {}}
+            ),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {secret or self.security_key}",
+            },
+        )
+
+    def call_tool(self, name="get_date", arguments=None, secret=None):
+        response = self.mcp(
+            "tools/call",
+            secret,
+            {"name": name, "arguments": arguments or {}},
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.json()

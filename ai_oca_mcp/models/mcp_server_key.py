@@ -2,10 +2,15 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 import json
+import logging
 from hashlib import sha256
 
+from psycopg2 import OperationalError
+
 from odoo import _, api, fields, models, tools
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
+
+_logger = logging.getLogger(__name__)
 
 
 class McpServerKey(models.Model):
@@ -115,13 +120,26 @@ class McpServerKey(models.Model):
                     "content": [{"type": "text", "text": json.dumps(result)}],
                 },
             }
-        except Exception as e:
+        except OperationalError:
+            # A concurrency failure: the framework retries the whole request.
+            raise
+        except (UserError, ValueError) as e:
+            # What the tool says to the person: it was written to be shown.
             self._add_log(**result_vals, error=str(e))
-            return {
-                "jsonrpc": "2.0",
-                "id": payload.get("id"),
-                "error": {"code": -32000, "message": str(e)},
-            }
+            return self._error(payload, str(e))
+        except Exception:
+            # Anything else may hold internals (SQL, paths): only the log has them.
+            _logger.exception("MCP tool %s failed", tool.name)
+            message = "The tool failed. The administrator can see why in the log."
+            self._add_log(**result_vals, error=message)
+            return self._error(payload, message)
+
+    def _error(self, payload, message):
+        return {
+            "jsonrpc": "2.0",
+            "id": payload.get("id"),
+            "error": {"code": -32000, "message": message},
+        }
 
     def _add_log(self, **log_vals):
         return self.env["mcp.server.log"].sudo().create(log_vals)
