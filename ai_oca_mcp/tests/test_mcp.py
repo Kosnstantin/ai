@@ -564,3 +564,17 @@ class TestMcp(HttpCase):
         )
         self.assertEqual(response.status_code, 200)
         return response.json()
+
+    def test_body_is_read_after_the_credential(self):
+        with patch(
+            "odoo.addons.ai_oca_mcp.controllers.mcp_controller.MAX_BODY_SIZE", 10
+        ):
+            # Without a credential the body is not even read.
+            anonymous = self.url_open(
+                f"/mcp/{self.server.key}",
+                data="x" * 100,
+                headers={"Content-Type": "application/json"},
+            )
+            self.assertEqual(anonymous.status_code, 401)
+            response = self.mcp("tools/list")
+            self.assertEqual(response.status_code, 413)

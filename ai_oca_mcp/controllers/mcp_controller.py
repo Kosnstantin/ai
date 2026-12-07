@@ -6,6 +6,21 @@ from odoo.http import request
 
 PROTOCOL_VERSION = "2025-11-25"
 
+MAX_BODY_SIZE = 1024 * 1024
+
+
+def read_body(limit=None):
+    """The body of the request, or None when it weighs more than ``limit``."""
+    limit = limit or MAX_BODY_SIZE
+    length = request.httprequest.content_length
+    if length is not None and length > limit:
+        return None
+    if length is None:
+        data = request.httprequest.stream.read(limit + 1)
+    else:
+        data = request.httprequest.get_data()
+    return None if len(data) > limit else data
+
 
 class McpController(http.Controller):
     @http.route(
@@ -24,16 +39,20 @@ class McpController(http.Controller):
             # not offer an SSE stream or explicit session termination.
             return self._json_error(None, -32601, "Method not allowed", status=405)
 
+        mcp_server_key, error_response = self._authenticate(key, None)
+        if error_response:
+            return error_response
+
+        data = read_body()
+        if data is None:
+            return self._json_error(None, -32600, "Request too large", status=413)
+
         try:
-            payload = json.loads(request.httprequest.data.decode("utf-8"))
+            payload = json.loads(data.decode("utf-8"))
         except ValueError:
             payload = None
         if not isinstance(payload, dict):
             return self._json_error(None, -32700, "Parse error", status=400)
-
-        mcp_server_key, error_response = self._authenticate(key, payload.get("id"))
-        if error_response:
-            return error_response
 
         protocol_version = request.httprequest.headers.get("MCP-Protocol-Version")
         if protocol_version and protocol_version != PROTOCOL_VERSION:
