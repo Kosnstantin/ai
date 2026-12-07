@@ -4,7 +4,8 @@
 import json
 from hashlib import sha256
 
-from odoo import api, fields, models, tools
+from odoo import _, api, fields, models, tools
+from odoo.exceptions import AccessError
 
 
 class McpServerKey(models.Model):
@@ -22,7 +23,13 @@ class McpServerKey(models.Model):
     expired_on = fields.Datetime(readonly=True)
 
     def expire_key(self):
-        self.filtered(lambda key: key.state == "active").write(
+        """Revoke the keys: the programs using them stop at once."""
+        for key in self:
+            if key.user_id != self.env.user and not self.env.is_system():
+                raise AccessError(
+                    _("Only its owner or an administrator can expire a key.")
+                )
+        self.sudo().filtered(lambda key: key.state == "active").write(
             {
                 "state": "expired",
                 "expired_on": fields.Datetime.now(),

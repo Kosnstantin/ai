@@ -523,3 +523,32 @@ class TestMcp(HttpCase):
         self.assertIn("result", self._initialize(security_key=secret))
         user.active = False
         self.assertIn("error", self._initialize(security_key=secret, status=401))
+
+    def test_revoke_by_owner_only(self):
+        user = self.env["res.users"].create(
+            {
+                "name": "Owner",
+                "login": "mcp_owner",
+                "groups_id": [(6, 0, [self.env.ref("base.group_user").id])],
+            }
+        )
+        other = self.env["res.users"].create(
+            {
+                "name": "Other",
+                "login": "mcp_other",
+                "groups_id": [(6, 0, [self.env.ref("base.group_user").id])],
+            }
+        )
+        wizard = (
+            self.env["mcp.server.key.add"]
+            .with_context(default_server_id=self.server.id)
+            .create({"name": "Owner Key", "user_id": user.id})
+        )
+        wizard.generate_key()
+        key, secret = wizard.key_id, wizard.key
+        self.assertIn("result", self._initialize(security_key=secret))
+        with self.assertRaises(AccessError):
+            key.with_user(other).expire_key()
+        key.with_user(user).expire_key()
+        self.assertEqual(key.state, "expired")
+        self.assertIn("error", self._initialize(security_key=secret, status=401))
