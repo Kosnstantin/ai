@@ -172,11 +172,10 @@ class TestAiToolRead(TransactionCase):
         self.assertIn("email_normalized", self._get_fields("res.partner")["hidden"])
 
     def test_display_name_hidden(self):
-        # A display name computed on the fly comes from name_get, which may show
-        # another record's name with nothing in the field dependencies to tell:
-        # a follower shows its partner's name. A stored one declares them.
+        # A computed display name may expose another record's name.
+        # Both display_name fields are non-stored in Odoo 17.
         self.assertNotIn("display_name", self._get_fields("mail.followers")["fields"])
-        self.assertIn("display_name", self._get_fields("res.partner")["fields"])
+        self.assertNotIn("display_name", self._get_fields("res.partner")["fields"])
 
     def test_unreadable_fields_not_exposed(self):
         # A group-restricted field is not even reported as hidden.
