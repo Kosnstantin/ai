@@ -104,6 +104,9 @@ class McpController(http.Controller):
         if not server_id:
             return None, self._auth_error(key, request_id)
         mcp_server_key = request.env["mcp.server.key"].sudo().browse(server_id)
+        # Reject inactive owners even when the key lookup is cached.
+        if not mcp_server_key.user_id.active:
+            return None, self._auth_error(key, request_id)
         return mcp_server_key.with_user(mcp_server_key.user_id.id), None
 
     def _auth_error(self, key, request_id):

@@ -14,6 +14,7 @@ class TestMcp(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.admin = cls.env.ref("base.user_admin")
         cls.server = cls.env["mcp.server"].create(
             {
                 "name": "Test Server",
@@ -23,7 +24,7 @@ class TestMcp(HttpCase):
         wizard = (
             cls.env["mcp.server.key.add"]
             .with_context(default_server_id=cls.server.id)
-            .create({"name": "Test Key"})
+            .create({"name": "Test Key", "user_id": cls.admin.id})
         )
         wizard.generate_key()
         cls.security_key = wizard.key
@@ -514,3 +515,11 @@ class TestMcp(HttpCase):
             self.assertEqual(request.status_code, 400, body)
             response = json.loads(request.content.decode("utf-8"))
             self.assertEqual(response["error"]["code"], -32700, body)
+
+    def test_inactive_owner_does_not_work(self):
+        secret = self._create_non_admin_key()
+        user = self.env["res.users"].search([("login", "=", "mcp_plain_user")], limit=1)
+        self.assertTrue(user)
+        self.assertIn("result", self._initialize(security_key=secret))
+        user.active = False
+        self.assertIn("error", self._initialize(security_key=secret, status=401))
