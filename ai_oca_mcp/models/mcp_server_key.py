@@ -16,6 +16,7 @@ from .mcp_utils import (
     CALLS_PER_MINUTE_PARAM,
     MAX_RESULT_CHARS,
     MAX_RESULT_CHARS_PARAM,
+    generate_secret,
     get_param_int,
 )
 
@@ -35,6 +36,13 @@ class McpServerKey(models.Model):
     user_id = fields.Many2one("res.users", default=lambda self: self.env.user)
     expiration_date = fields.Datetime()
     expired_on = fields.Datetime(readonly=True)
+
+    def _generate_secret(self):
+        """Make a new secret for the key. It is shown once and kept as a hash."""
+        self.ensure_one()
+        secret = generate_secret()
+        self.hashed_key = self._hash_key(secret)
+        return secret
 
     def expire_key(self):
         """Revoke the keys: the programs using them stop at once."""

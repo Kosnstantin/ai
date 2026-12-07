@@ -35,8 +35,8 @@ class TestMcp(HttpCase):
             .with_context(default_server_id=cls.server.id)
             .create({"name": "Test Key", "user_id": cls.admin.id})
         )
-        wizard.generate_key()
-        cls.security_key = wizard.key
+        action = wizard.generate_key()
+        cls.security_key = action["params"]["message"]
 
     @mute_logger("odoo.http")
     def test_no_authorization(self):
@@ -541,8 +541,8 @@ class TestMcp(HttpCase):
             .with_context(default_server_id=self.server.id)
             .create({"name": "Owner Key", "user_id": user.id})
         )
-        wizard.generate_key()
-        key, secret = wizard.key_id, wizard.key
+        action = wizard.generate_key()
+        key, secret = wizard.key_id, action["params"]["message"]
         self.assertIn("result", self._initialize(security_key=secret))
         with self.assertRaises(AccessError):
             key.with_user(other).expire_key()
@@ -615,8 +615,8 @@ class TestMcp(HttpCase):
             .with_context(default_server_id=self.server.id)
             .create({"name": "Another Key", "user_id": self.admin.id})
         )
-        wizard.generate_key()
-        other = wizard.key
+        action = wizard.generate_key()
+        other = action["params"]["message"]
         self.assertIn("result", self.call_tool(secret=other))
 
     def test_old_logs_are_dropped(self):
@@ -644,3 +644,22 @@ class TestMcp(HttpCase):
         )
         self.env["mcp.server.log"]._gc_old_logs()
         self.assertTrue(older.exists())
+
+    def test_wizard_does_not_keep_the_key(self):
+        wizard = (
+            self.env["mcp.server.key.add"]
+            .with_user(self.admin)
+            .with_context(default_server_id=self.server.id)
+            .create({"name": "Once"})
+        )
+        action = wizard.generate_key()
+        secret = action["params"]["message"]
+        self.assertTrue(secret)
+        self.assertEqual(
+            action["params"]["next"], {"type": "ir.actions.act_window_close"}
+        )
+        self.assertNotIn("key", wizard._fields)
+        # Nowhere in the table of the wizard, and the key works.
+        self.env.cr.execute("SELECT row_to_json(w)::text FROM mcp_server_key_add w")
+        self.assertFalse([row for row in self.env.cr.fetchall() if secret in row[0]])
+        self.assertEqual(self.mcp("tools/list", secret).status_code, 200)
