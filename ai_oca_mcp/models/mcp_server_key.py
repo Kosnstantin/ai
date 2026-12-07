@@ -3,6 +3,7 @@
 
 import json
 import logging
+from datetime import timedelta
 from hashlib import sha256
 
 from psycopg2 import OperationalError
@@ -11,6 +12,8 @@ from odoo import _, api, fields, models, tools
 from odoo.exceptions import AccessError, UserError
 
 from .mcp_utils import (
+    CALLS_PER_MINUTE,
+    CALLS_PER_MINUTE_PARAM,
     MAX_RESULT_CHARS,
     MAX_RESULT_CHARS_PARAM,
     get_param_int,
@@ -95,6 +98,21 @@ class McpServerKey(models.Model):
             result.append(tool._get_tool_definition())
         return {"jsonrpc": "2.0", "id": payload.get("id"), "result": {"tools": result}}
 
+    def _rate_refusal(self):
+        """The reason the call must be refused for being too frequent, if any."""
+        limit = get_param_int(self.env, CALLS_PER_MINUTE_PARAM, CALLS_PER_MINUTE)
+        if limit <= 0:
+            return None
+        since = fields.Datetime.now() - timedelta(minutes=1)
+        calls = (
+            self.env["mcp.server.log"]
+            .sudo()
+            .search_count([("server_key_id", "=", self.id), ("date", ">=", since)])
+        )
+        if calls >= limit:
+            return f"Too many calls: at most {limit} per minute. Try again later."
+        return None
+
     def _tools_call(self, payload):
         params = payload.get("params", {})
         tool_name = params.get("name")
@@ -104,6 +122,10 @@ class McpServerKey(models.Model):
             "server_id": self.server_id.id,
             "server_key_id": self.id,
         }
+
+        refusal = self._rate_refusal()
+        if refusal:
+            return self._error(payload, refusal)
 
         tool = self.server_id.tool_ids.filtered(lambda t: t.name == tool_name)
 
