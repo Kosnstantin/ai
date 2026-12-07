@@ -3,8 +3,8 @@ relational paths and nested `any` domains. They also reject text searches on a
 relational field itself (`[("partner_id", "ilike", "...")]`), because Odoo
 delegates them to the related model's name search, whose searched fields cannot
 be audited. Use an explicit readable path such as `partner_id.name` instead.
-Ordering by a relational field is rejected for the same reason, except by its
-technical id (`parent_id.id`). Search-only fields with no computation are
+Ordering by a relational field is rejected for the same reason.
+Odoo 17 does not support ordering by a relational id (`parent_id.id`). Search-only fields with no computation are
 rejected because their search methods cannot be audited.
 
 Remaining limits:

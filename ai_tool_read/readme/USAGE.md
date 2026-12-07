@@ -32,8 +32,8 @@ A typical agent workflow:
    Domains and ordering may only use fields the agent may read. Use record ids
    or explicit readable relational paths for relations, for example
    `[["parent_id", "=", 42]]` or `[["parent_id.name", "ilike", "acme"]]`.
-   Ordering by a relation itself is rejected; use `parent_id.id` when ordering
-   by the related record id is intended.
+   Ordering by a relation is rejected. Odoo 17 does not support ordering
+   by a relational id (`parent_id.id`).
 
 Example `search_read` arguments:
 
