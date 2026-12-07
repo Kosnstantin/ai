@@ -21,7 +21,8 @@ A typical agent workflow:
    - `limit` (optional): page size, 200 by default and at most; a value of 0
      or less, or past the cap, is treated as the maximum.
    - `offset` (optional): skip that many matching records.
-   - `order` (optional): e.g. `"name asc"`.
+   - `order` (optional): e.g. `"name asc"`. Defaults to `id` instead of
+     the model's potentially restricted default order.
 
    Relational fields come back as record ids, dates and datetimes as ISO-8601
    strings in UTC. `has_more` tells whether another page exists under the same

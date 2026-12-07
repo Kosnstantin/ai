@@ -326,6 +326,8 @@ class IrModel(models.Model):
         domain and order.
         """
         target = self._ai_target(model)
+        # Avoid the model's potentially restricted default order.
+        order = order or "id"
         forbidden = self._ai_forbidden_fields()
         readable = self._ai_readable_field_names(model, forbidden)
         # Searching or ordering by a hidden field leaks it even when the field

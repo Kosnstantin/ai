@@ -482,7 +482,8 @@ fields are returned otherwise. An empty list returns ids only.</li>
 <li><tt class="docutils literal">limit</tt> (optional): page size, 200 by default and at most; a
 value of 0 or less, or past the cap, is treated as the maximum.</li>
 <li><tt class="docutils literal">offset</tt> (optional): skip that many matching records.</li>
-<li><tt class="docutils literal">order</tt> (optional): e.g. <tt class="docutils literal">&quot;name asc&quot;</tt>.</li>
+<li><tt class="docutils literal">order</tt> (optional): e.g. <tt class="docutils literal">&quot;name asc&quot;</tt>. Defaults to <tt class="docutils literal">id</tt>
+instead of the model’s potentially restricted default order.</li>
 </ul>
 <p>Relational fields come back as record ids, dates and datetimes as
 ISO-8601 strings in UTC. <tt class="docutils literal">has_more</tt> tells whether another page
