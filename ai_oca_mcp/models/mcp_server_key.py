@@ -10,6 +10,12 @@ from psycopg2 import OperationalError
 from odoo import _, api, fields, models, tools
 from odoo.exceptions import AccessError, UserError
 
+from .mcp_utils import (
+    MAX_RESULT_CHARS,
+    MAX_RESULT_CHARS_PARAM,
+    get_param_int,
+)
+
 _logger = logging.getLogger(__name__)
 
 
@@ -111,13 +117,23 @@ class McpServerKey(models.Model):
         try:
             with self.env.cr.savepoint(flush=False):
                 result = tool._execute_tool(**args) or {}
-                self._add_log(**result_vals, response=json.dumps(result))
+                text = json.dumps(result)
+                max_chars = get_param_int(
+                    self.env, MAX_RESULT_CHARS_PARAM, MAX_RESULT_CHARS
+                )
+                if max_chars > 0 and len(text) > max_chars:
+                    # Raised in the savepoint: nothing the tool did is kept.
+                    raise ValueError(
+                        f"The answer has {len(text)} characters and the limit is "
+                        f"{max_chars}. Nothing was done: ask for less."
+                    )
+                self._add_log(**result_vals, response=text)
             return {
                 "jsonrpc": "2.0",
                 "id": payload.get("id"),
                 "result": {
                     "structuredContent": result,
-                    "content": [{"type": "text", "text": json.dumps(result)}],
+                    "content": [{"type": "text", "text": text}],
                 },
             }
         except OperationalError:
