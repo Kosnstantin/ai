@@ -10,6 +10,8 @@ from odoo.exceptions import AccessError, UserError
 from odoo.tests.common import HttpCase
 from odoo.tools import mute_logger
 
+from ..models.mcp_utils import MAX_RESULT_CHARS_PARAM
+
 
 class TestMcp(HttpCase):
     @classmethod
@@ -578,3 +580,18 @@ class TestMcp(HttpCase):
             self.assertEqual(anonymous.status_code, 401)
             response = self.mcp("tools/list")
             self.assertEqual(response.status_code, 413)
+
+    def set_param(self, name, value):
+        self.env["ir.config_parameter"].sudo().set_param(name, value)
+
+    def test_largest_answer(self):
+        self.set_param(MAX_RESULT_CHARS_PARAM, "5")
+        response = self.call_tool()
+        self.assertIn("error", response)
+        self.assertIn("limit is 5", response["error"]["message"])
+        log = self.env["mcp.server.log"].search(
+            [("server_key_id", "=", self.server.key_ids.id)], limit=1
+        )
+        self.assertIn("limit is 5", log.error)
+        self.set_param(MAX_RESULT_CHARS_PARAM, "0")
+        self.assertIn("result", self.call_tool())

@@ -1,0 +1,13 @@
+# Copyright 2026 Dixmit
+# License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
+
+MAX_RESULT_CHARS_PARAM = "ai_oca_mcp.max_result_chars"
+MAX_RESULT_CHARS = 20000
+
+
+def get_param_int(env, name, default):
+    value = env["ir.config_parameter"].sudo().get_param(name)
+    try:
+        return int(value) if value not in (None, False, "") else default
+    except ValueError:
+        return default
