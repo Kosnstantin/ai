@@ -2,15 +2,21 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 import json
+from datetime import timedelta
 from unittest.mock import patch
 
 from freezegun import freeze_time
 
+from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests.common import HttpCase
 from odoo.tools import mute_logger
 
-from ..models.mcp_utils import CALLS_PER_MINUTE_PARAM, MAX_RESULT_CHARS_PARAM
+from ..models.mcp_utils import (
+    CALLS_PER_MINUTE_PARAM,
+    LOG_RETENTION_DAYS_PARAM,
+    MAX_RESULT_CHARS_PARAM,
+)
 
 
 class TestMcp(HttpCase):
@@ -612,3 +618,29 @@ class TestMcp(HttpCase):
         wizard.generate_key()
         other = wizard.key
         self.assertIn("result", self.call_tool(secret=other))
+
+    def test_old_logs_are_dropped(self):
+        old = self.env["mcp.server.log"].create(
+            {
+                "server_id": self.server.id,
+                "server_key_id": self.server.key_ids.id,
+                "date": fields.Datetime.now() - timedelta(days=100),
+            }
+        )
+        recent = self.env["mcp.server.log"].create(
+            {"server_id": self.server.id, "server_key_id": self.server.key_ids.id}
+        )
+        self.env["mcp.server.log"]._gc_old_logs()
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists())
+        # Zero keeps everything.
+        self.set_param(LOG_RETENTION_DAYS_PARAM, "0")
+        older = self.env["mcp.server.log"].create(
+            {
+                "server_id": self.server.id,
+                "server_key_id": self.server.key_ids.id,
+                "date": fields.Datetime.now() - timedelta(days=1000),
+            }
+        )
+        self.env["mcp.server.log"]._gc_old_logs()
+        self.assertTrue(older.exists())
