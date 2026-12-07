@@ -28,11 +28,28 @@ class McpServerKey(models.Model):
                 "expired_on": fields.Datetime.now(),
             }
         )
-        self.env.registry.clear_cache()
 
     _sql_constraints = [
         ("key_uniq", "unique(hashed_key)", "The key must be unique"),
     ]
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        # a lookup may have cached a miss for this key
+        self.env.registry.clear_cache()
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        # revoke cached lookups: state, expiration, owner or hash may have changed
+        self.env.registry.clear_cache()
+        return res
+
+    def unlink(self):
+        res = super().unlink()
+        self.env.registry.clear_cache()
+        return res
 
     @api.model
     def _hash_key(self, key):
@@ -45,9 +62,8 @@ class McpServerKey(models.Model):
                 ("server_id.key", "=", key),
                 ("server_id.active", "=", True),
                 ("hashed_key", "=", self._hash_key(security_key)),
-                "|",
-                ("expiration_date", "=", False),
-                ("expiration_date", ">", fields.Datetime.now()),
+                # expired by date is checked by the caller, which also marks
+                # the key as expired
                 ("state", "=", "active"),
             ],
             limit=1,
