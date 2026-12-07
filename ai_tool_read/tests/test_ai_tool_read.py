@@ -118,6 +118,32 @@ class TestAiToolRead(TransactionCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(UserError):
                 self._search_read(**kwargs)
 
+    def test_safe_default_order(self):
+        """Use technical IDs instead of a forbidden model default order."""
+        partners = self.env["res.partner"].create(
+            [
+                {"name": "Z Test", "email": "z@example.invalid"},
+                {"name": "A Test", "email": "a@example.invalid"},
+            ]
+        )
+        self.patch(type(partners), "_order", "email")
+        kwargs = {
+            "domain": [("id", "in", partners.ids)],
+            "fields": ["id"],
+        }
+        for order in (None, "", "id"):
+            with self.subTest(order=order):
+                result = self._search_read(order=order, **kwargs)
+                self.assertEqual(
+                    [record["id"] for record in result["records"]],
+                    sorted(partners.ids),
+                )
+        result = self._search_read(order="name asc", **kwargs)
+        self.assertEqual(
+            [record["id"] for record in result["records"]],
+            list(reversed(partners.ids)),
+        )
+
     def test_no_readable_field(self):
         # With every field forbidden, records come with their id only: an empty
         # field list must not reach read(), which reads all fields for it.

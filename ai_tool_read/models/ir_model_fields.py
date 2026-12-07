@@ -12,9 +12,9 @@ class IrModelFields(models.Model):
         default=False,
         index=True,
         help="If enabled, the generic AI read tools leave this field out of the "
-        "records they return and of the fields described by get_fields. It does not "
-        "stop an agent from filtering or sorting on the field (see the module's Known "
-        "issues). Use it to keep personal or otherwise sensitive values out of the "
+        "records they return and of the fields described by get_fields. Searches "
+        "and ordering using forbidden fields are also rejected. See Known issues "
+        "for remaining limitations. Use it to keep sensitive values out of the "
         "results given to AI agents.",
     )
 
