@@ -663,3 +663,27 @@ class TestMcp(HttpCase):
         self.env.cr.execute("SELECT row_to_json(w)::text FROM mcp_server_key_add w")
         self.assertFalse([row for row in self.env.cr.fetchall() if secret in row[0]])
         self.assertEqual(self.mcp("tools/list", secret).status_code, 200)
+
+    def test_mcp_settings_persistence(self):
+        """Save and reload MCP settings, including disabled limits."""
+        settings = self.env["res.config.settings"].with_user(self.admin)
+        parameters = self.env["ir.config_parameter"].sudo()
+        mapping = {
+            "mcp_calls_per_minute": (CALLS_PER_MINUTE_PARAM, 60),
+            "mcp_max_result_chars": (MAX_RESULT_CHARS_PARAM, 20000),
+            "mcp_log_retention_days": (LOG_RETENTION_DAYS_PARAM, 90),
+        }
+        for parameter, _default in mapping.values():
+            parameters.set_param(parameter, False)
+
+        defaults = settings.default_get(list(mapping))
+        for name, (_parameter, default) in mapping.items():
+            self.assertEqual(defaults[name], default)
+
+        for value in (12, 0):
+            wizard = settings.create(dict.fromkeys(mapping, value))
+            wizard.set_values()
+            loaded = settings.default_get(list(mapping))
+            for name, (parameter, _default) in mapping.items():
+                self.assertEqual(parameters.get_param(parameter), str(value))
+                self.assertEqual(loaded[name], value)
