@@ -10,6 +10,7 @@
     "website": "https://github.com/OCA/ai",
     "depends": [
         "ai_tool",
+        "web",
     ],
     "data": [
         "views/mcp_server_log.xml",
@@ -18,6 +19,7 @@
         "views/mcp_server_key.xml",
         "wizards/mcp_server_key_add.xml",
         "views/mcp_server.xml",
+        "views/res_config_settings_views.xml",
     ],
     "demo": [],
 }
