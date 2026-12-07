@@ -65,8 +65,9 @@ display names computed on the fly, including the one Odoo adds to
 many2one values: they are built from other records' fields, which may be
 forbidden there.
 
-The flag keeps values out of the results, not out of searches: see
-*Known issues*.
+Forbidden fields are kept out of searches as well as results: they
+cannot be used in domains or ordering, directly or through a relational
+path. See *Known issues* for the remaining limits.
 
 **Table of contents**
 
@@ -140,13 +141,21 @@ A typical agent workflow:
    - ``limit`` (optional): page size, 200 by default and at most; a
      value of 0 or less, or past the cap, is treated as the maximum.
    - ``offset`` (optional): skip that many matching records.
-   - ``order`` (optional): e.g. ``"name asc"``.
+   - ``order`` (optional): e.g. ``"name asc"``. Defaults to ``id``
+     instead of the model's potentially restricted default order.
 
    Relational fields come back as record ids, dates and datetimes as
    ISO-8601 strings in UTC. ``has_more`` tells whether another page
    exists under the same domain and order; fields the call could not
    read are listed in ``inaccessible_fields``, while forbidden or
    restricted fields are simply absent from the records.
+
+   Domains and ordering may only use fields the agent may read. Use
+   record ids or explicit readable relational paths for relations, for
+   example ``[["parent_id", "=", 42]]`` or
+   ``[["parent_id.name", "ilike", "acme"]]``. Ordering by a relation is
+   rejected. Odoo 17 does not support ordering by a relational id
+   (``parent_id.id``).
 
 Example ``search_read`` arguments:
 
@@ -168,29 +177,27 @@ dedicated user holding only the rights it needs.
 Known issues / Roadmap
 ======================
 
-The tools keep forbidden values out of their results, not out of the
-searches an agent runs: they are not meant to stop an agent that probes
-for hidden values on purpose. Each case below still lets a forbidden
-value through:
+The tools reject domains and ordering that use hidden fields, including
+relational paths and nested ``any`` domains. They also reject text
+searches on a relational field itself
+(``[("partner_id", "ilike", "...")]``), because Odoo delegates them to
+the related model's name search, whose searched fields cannot be
+audited. Use an explicit readable path such as ``partner_id.name``
+instead. Ordering by a relational field is rejected for the same reason.
+Odoo 17 does not support ordering by a relational id (``parent_id.id``).
+Search-only fields with no computation are rejected because their search
+methods cannot be audited.
 
-- **Filtering on a forbidden field.**
-  ``[("email", "ilike", "@example.com")]`` lists the contacts whose
-  address matches, and repeating it on longer fragments rebuilds a whole
-  address. The same works on fields restricted by ``groups=``, which
-  Odoo does not check when searching, and on search-only fields:
-  ``phone_mobile_search`` rebuilds a phone number even when ``phone`` is
-  forbidden.
-- **Searching a relation by text.**
-  ``[("partner_id", "ilike", "@example.com")]`` searches contacts by
-  name, email included, and finds the orders of the contacts whose
-  address matches.
-- **Sorting.** Ordering on a forbidden field, or on a many2one (sorted
-  by the related record's display name), reveals the order of the hidden
-  values.
+Remaining limits:
+
 - **Copied values.** A value copied into another record is not linked to
   its source: the author's address in a chatter message
   (``mail.message.email_from``) is returned unless that field is flagged
   too.
+- **Custom searchable computed fields.** A computed field with a custom
+  search method must declare the fields it exposes in its compute
+  dependencies. If it does not, the dependency analysis cannot know that
+  it leaks them; flag the field itself as **AI Read Forbidden**.
 
 One more limit, which leaks nothing: a requested field that is
 forbidden, binary or restricted is simply missing from the records, with
