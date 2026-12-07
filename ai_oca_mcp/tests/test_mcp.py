@@ -687,3 +687,36 @@ class TestMcp(HttpCase):
             for name, (parameter, _default) in mapping.items():
                 self.assertEqual(parameters.get_param(parameter), str(value))
                 self.assertEqual(loaded[name], value)
+
+    def test_oversized_result_rolls_back_changes(self):
+        """An oversized answer must roll back pending ORM changes."""
+        partner = self.env["res.partner"].create(
+            {"name": "MCP Rollback Test", "ref": "before"}
+        )
+        self.set_param(MAX_RESULT_CHARS_PARAM, "10")
+        self.env.flush_all()
+
+        def execute(*args, **kwargs):
+            """Modify a record before returning an oversized answer."""
+            partner.ref = "after"
+            return {"result": "x" * 100}
+
+        with patch.object(
+            type(self.env.ref("ai_tool.current_date")),
+            "_execute_tool",
+            execute,
+        ):
+            response = self.server.key_ids.with_user(self.admin)._tools_call(
+                {
+                    "jsonrpc": "2.0",
+                    "id": "1",
+                    "method": "tools/call",
+                    "params": {"name": "get_date", "arguments": {}},
+                }
+            )
+
+        self.assertIn("error", response)
+        self.assertIn("limit is 10", response["error"]["message"])
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertEqual(partner.ref, "before")
