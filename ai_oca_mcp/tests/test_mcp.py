@@ -10,7 +10,7 @@ from odoo.exceptions import AccessError, UserError
 from odoo.tests.common import HttpCase
 from odoo.tools import mute_logger
 
-from ..models.mcp_utils import MAX_RESULT_CHARS_PARAM
+from ..models.mcp_utils import CALLS_PER_MINUTE_PARAM, MAX_RESULT_CHARS_PARAM
 
 
 class TestMcp(HttpCase):
@@ -595,3 +595,20 @@ class TestMcp(HttpCase):
         self.assertIn("limit is 5", log.error)
         self.set_param(MAX_RESULT_CHARS_PARAM, "0")
         self.assertIn("result", self.call_tool())
+
+    def test_calls_per_minute(self):
+        self.set_param(CALLS_PER_MINUTE_PARAM, "2")
+        self.assertIn("result", self.call_tool())
+        self.assertIn("result", self.call_tool())
+        response = self.call_tool()
+        self.assertIn("error", response)
+        self.assertIn("Too many calls", response["error"]["message"])
+        # Another key has its own allowance.
+        wizard = (
+            self.env["mcp.server.key.add"]
+            .with_context(default_server_id=self.server.id)
+            .create({"name": "Another Key", "user_id": self.admin.id})
+        )
+        wizard.generate_key()
+        other = wizard.key
+        self.assertIn("result", self.call_tool(secret=other))

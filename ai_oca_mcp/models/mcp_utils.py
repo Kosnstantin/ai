@@ -3,6 +3,8 @@
 
 MAX_RESULT_CHARS_PARAM = "ai_oca_mcp.max_result_chars"
 MAX_RESULT_CHARS = 20000
+CALLS_PER_MINUTE_PARAM = "ai_oca_mcp.calls_per_minute"
+CALLS_PER_MINUTE = 60
 
 
 def get_param_int(env, name, default):
