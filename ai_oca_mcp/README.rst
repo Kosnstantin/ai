@@ -55,8 +55,9 @@ Configure an MCP server
 
 - Open ``AI > MCP Server`` in developer mode and create a server.
 - Add the generic tools you want to expose.
-- Click **Add Key** to generate a client key. The key is shown only
-  once.
+- Click **Add Key** to generate a client key. The key is shown once, in
+  a notification: copy it then. If it is lost, expire it and make
+  another.
 - Assign each key to the intended Odoo user. Tool calls run with that
   user's permissions.
 

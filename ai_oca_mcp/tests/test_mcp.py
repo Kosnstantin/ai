@@ -2,18 +2,28 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 import json
+from datetime import timedelta
+from unittest.mock import patch
 
 from freezegun import freeze_time
 
-from odoo.exceptions import AccessError
+from odoo import fields
+from odoo.exceptions import AccessError, UserError
 from odoo.tests.common import HttpCase
 from odoo.tools import mute_logger
+
+from ..models.mcp_utils import (
+    CALLS_PER_MINUTE_PARAM,
+    LOG_RETENTION_DAYS_PARAM,
+    MAX_RESULT_CHARS_PARAM,
+)
 
 
 class TestMcp(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.admin = cls.env.ref("base.user_admin")
         cls.server = cls.env["mcp.server"].create(
             {
                 "name": "Test Server",
@@ -23,10 +33,10 @@ class TestMcp(HttpCase):
         wizard = (
             cls.env["mcp.server.key.add"]
             .with_context(default_server_id=cls.server.id)
-            .create({"name": "Test Key"})
+            .create({"name": "Test Key", "user_id": cls.admin.id})
         )
-        wizard.generate_key()
-        cls.security_key = wizard.key
+        action = wizard.generate_key()
+        cls.security_key = action["params"]["message"]
 
     @mute_logger("odoo.http")
     def test_no_authorization(self):
@@ -245,42 +255,30 @@ class TestMcp(HttpCase):
         self.assertIn("structuredContent", response["result"])
         self.assertEqual(response["result"]["structuredContent"]["date"], "2024-01-01")
 
-    def test_execute_tool_returns_error_when_tool_execution_raises_exception(self):
-        from unittest.mock import patch
-
-        with patch(
-            "odoo.addons.ai_tool.models.ai_tool.AiTool._execute_tool",
-            side_effect=Exception("Test execution error"),
+    def test_tool_error_for_the_person_is_shown(self):
+        with patch.object(
+            type(self.env.ref("ai_tool.current_date")),
+            "_execute_tool",
+            side_effect=UserError("Not allowed here"),
         ):
-            request = self.url_open(
-                f"/mcp/{self.server.key}",
-                data=json.dumps(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": "1",
-                        "method": "tools/call",
-                        "params": {
-                            "name": "get_date",
-                            "arguments": {},
-                        },
-                    }
-                ),
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self.security_key}",
-                },
-            )
-        self.assertEqual(request.status_code, 200)
-        response = json.loads(request.content.decode("utf-8"))
-        self.assertNotIn("result", response)
-        self.assertIn("error", response)
-        self.assertEqual(response["error"]["message"], "Test execution error")
+            response = self.call_tool()
+        self.assertEqual(response["error"]["message"], "Not allowed here")
 
+    def test_unexpected_error_is_not_shown(self):
+        with (
+            patch.object(
+                type(self.env.ref("ai_tool.current_date")),
+                "_execute_tool",
+                side_effect=RuntimeError("relation secret_table does not exist"),
+            ),
+            mute_logger("odoo.addons.ai_oca_mcp.models.mcp_server_key"),
+        ):
+            response = self.call_tool()
+        self.assertNotIn("secret_table", response["error"]["message"])
         log = self.env["mcp.server.log"].search(
-            [("server_id", "=", self.server.id)], order="id desc", limit=1
+            [("server_key_id", "=", self.server.key_ids.id)], limit=1
         )
-        self.assertTrue(log)
-        self.assertEqual(log.error, "Test execution error")
+        self.assertNotIn("secret_table", log.error)
 
     @mute_logger("odoo.models", "odoo.addons.base.models.ir_rule")
     def test_internal_user_access(self):
@@ -514,3 +512,211 @@ class TestMcp(HttpCase):
             self.assertEqual(request.status_code, 400, body)
             response = json.loads(request.content.decode("utf-8"))
             self.assertEqual(response["error"]["code"], -32700, body)
+
+    def test_inactive_owner_does_not_work(self):
+        secret = self._create_non_admin_key()
+        user = self.env["res.users"].search([("login", "=", "mcp_plain_user")], limit=1)
+        self.assertTrue(user)
+        self.assertIn("result", self._initialize(security_key=secret))
+        user.active = False
+        self.assertIn("error", self._initialize(security_key=secret, status=401))
+
+    def test_revoke_by_owner_only(self):
+        user = self.env["res.users"].create(
+            {
+                "name": "Owner",
+                "login": "mcp_owner",
+                "groups_id": [(6, 0, [self.env.ref("base.group_user").id])],
+            }
+        )
+        other = self.env["res.users"].create(
+            {
+                "name": "Other",
+                "login": "mcp_other",
+                "groups_id": [(6, 0, [self.env.ref("base.group_user").id])],
+            }
+        )
+        wizard = (
+            self.env["mcp.server.key.add"]
+            .with_context(default_server_id=self.server.id)
+            .create({"name": "Owner Key", "user_id": user.id})
+        )
+        action = wizard.generate_key()
+        key, secret = wizard.key_id, action["params"]["message"]
+        self.assertIn("result", self._initialize(security_key=secret))
+        with self.assertRaises(AccessError):
+            key.with_user(other).expire_key()
+        key.with_user(user).expire_key()
+        self.assertEqual(key.state, "expired")
+        self.assertIn("error", self._initialize(security_key=secret, status=401))
+
+    def mcp(self, method, secret=None, params=None, server=None):
+        """Call the MCP endpoint; returns the HTTP response."""
+        server = server or self.server
+        return self.url_open(
+            f"/mcp/{server.key}",
+            data=json.dumps(
+                {"jsonrpc": "2.0", "id": "1", "method": method, "params": params or {}}
+            ),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {secret or self.security_key}",
+            },
+        )
+
+    def call_tool(self, name="get_date", arguments=None, secret=None):
+        response = self.mcp(
+            "tools/call",
+            secret,
+            {"name": name, "arguments": arguments or {}},
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_body_is_read_after_the_credential(self):
+        with patch(
+            "odoo.addons.ai_oca_mcp.controllers.mcp_controller.MAX_BODY_SIZE", 10
+        ):
+            # Without a credential the body is not even read.
+            anonymous = self.url_open(
+                f"/mcp/{self.server.key}",
+                data="x" * 100,
+                headers={"Content-Type": "application/json"},
+            )
+            self.assertEqual(anonymous.status_code, 401)
+            response = self.mcp("tools/list")
+            self.assertEqual(response.status_code, 413)
+
+    def set_param(self, name, value):
+        self.env["ir.config_parameter"].sudo().set_param(name, value)
+
+    def test_largest_answer(self):
+        self.set_param(MAX_RESULT_CHARS_PARAM, "5")
+        response = self.call_tool()
+        self.assertIn("error", response)
+        self.assertIn("limit is 5", response["error"]["message"])
+        log = self.env["mcp.server.log"].search(
+            [("server_key_id", "=", self.server.key_ids.id)], limit=1
+        )
+        self.assertIn("limit is 5", log.error)
+        self.set_param(MAX_RESULT_CHARS_PARAM, "0")
+        self.assertIn("result", self.call_tool())
+
+    def test_calls_per_minute(self):
+        self.set_param(CALLS_PER_MINUTE_PARAM, "2")
+        self.assertIn("result", self.call_tool())
+        self.assertIn("result", self.call_tool())
+        response = self.call_tool()
+        self.assertIn("error", response)
+        self.assertIn("Too many calls", response["error"]["message"])
+        # Another key has its own allowance.
+        wizard = (
+            self.env["mcp.server.key.add"]
+            .with_context(default_server_id=self.server.id)
+            .create({"name": "Another Key", "user_id": self.admin.id})
+        )
+        action = wizard.generate_key()
+        other = action["params"]["message"]
+        self.assertIn("result", self.call_tool(secret=other))
+
+    def test_old_logs_are_dropped(self):
+        old = self.env["mcp.server.log"].create(
+            {
+                "server_id": self.server.id,
+                "server_key_id": self.server.key_ids.id,
+                "date": fields.Datetime.now() - timedelta(days=100),
+            }
+        )
+        recent = self.env["mcp.server.log"].create(
+            {"server_id": self.server.id, "server_key_id": self.server.key_ids.id}
+        )
+        self.env["mcp.server.log"]._gc_old_logs()
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists())
+        # Zero keeps everything.
+        self.set_param(LOG_RETENTION_DAYS_PARAM, "0")
+        older = self.env["mcp.server.log"].create(
+            {
+                "server_id": self.server.id,
+                "server_key_id": self.server.key_ids.id,
+                "date": fields.Datetime.now() - timedelta(days=1000),
+            }
+        )
+        self.env["mcp.server.log"]._gc_old_logs()
+        self.assertTrue(older.exists())
+
+    def test_wizard_does_not_keep_the_key(self):
+        wizard = (
+            self.env["mcp.server.key.add"]
+            .with_user(self.admin)
+            .with_context(default_server_id=self.server.id)
+            .create({"name": "Once"})
+        )
+        action = wizard.generate_key()
+        secret = action["params"]["message"]
+        self.assertTrue(secret)
+        self.assertEqual(
+            action["params"]["next"], {"type": "ir.actions.act_window_close"}
+        )
+        self.assertNotIn("key", wizard._fields)
+        # Nowhere in the table of the wizard, and the key works.
+        self.env.cr.execute("SELECT row_to_json(w)::text FROM mcp_server_key_add w")
+        self.assertFalse([row for row in self.env.cr.fetchall() if secret in row[0]])
+        self.assertEqual(self.mcp("tools/list", secret).status_code, 200)
+
+    def test_mcp_settings_persistence(self):
+        """Save and reload MCP settings, including disabled limits."""
+        settings = self.env["res.config.settings"].with_user(self.admin)
+        parameters = self.env["ir.config_parameter"].sudo()
+        mapping = {
+            "mcp_calls_per_minute": (CALLS_PER_MINUTE_PARAM, 60),
+            "mcp_max_result_chars": (MAX_RESULT_CHARS_PARAM, 20000),
+            "mcp_log_retention_days": (LOG_RETENTION_DAYS_PARAM, 90),
+        }
+        for parameter, _default in mapping.values():
+            parameters.set_param(parameter, False)
+
+        defaults = settings.default_get(list(mapping))
+        for name, (_parameter, default) in mapping.items():
+            self.assertEqual(defaults[name], default)
+
+        for value in (12, 0):
+            wizard = settings.create(dict.fromkeys(mapping, value))
+            wizard.set_values()
+            loaded = settings.default_get(list(mapping))
+            for name, (parameter, _default) in mapping.items():
+                self.assertEqual(parameters.get_param(parameter), str(value))
+                self.assertEqual(loaded[name], value)
+
+    def test_oversized_result_rolls_back_changes(self):
+        """An oversized answer must roll back pending ORM changes."""
+        partner = self.env["res.partner"].create(
+            {"name": "MCP Rollback Test", "ref": "before"}
+        )
+        self.set_param(MAX_RESULT_CHARS_PARAM, "10")
+        self.env.flush_all()
+
+        def execute(*args, **kwargs):
+            """Modify a record before returning an oversized answer."""
+            partner.ref = "after"
+            return {"result": "x" * 100}
+
+        with patch.object(
+            type(self.env.ref("ai_tool.current_date")),
+            "_execute_tool",
+            execute,
+        ):
+            response = self.server.key_ids.with_user(self.admin)._tools_call(
+                {
+                    "jsonrpc": "2.0",
+                    "id": "1",
+                    "method": "tools/call",
+                    "params": {"name": "get_date", "arguments": {}},
+                }
+            )
+
+        self.assertIn("error", response)
+        self.assertIn("limit is 10", response["error"]["message"])
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertEqual(partner.ref, "before")
