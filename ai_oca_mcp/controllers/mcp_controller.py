@@ -13,7 +13,19 @@ class McpController(http.Controller):
         match = re.match(
             r"Bearer (.+)", request.httprequest.headers.get("Authorization", "")
         )
-        payload = json.loads(request.httprequest.data.decode("utf-8"))
+        try:
+            payload = json.loads(request.httprequest.data.decode("utf-8"))
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            return request.make_json_response(
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": "Parse error"},
+                },
+                status=400,
+            )
         if not match:
             return request.make_json_response(
                 {
@@ -38,7 +50,8 @@ class McpController(http.Controller):
                     "jsonrpc": "2.0",
                     "id": payload.get("id"),
                     "error": {"code": -32000, "message": "Connection failed"},
-                }
+                },
+                status=401,
             )
         mcp_server_key = request.env["mcp.server.key"].sudo().browse(server_id)
         mcp_server_key = mcp_server_key.with_user(mcp_server_key.user_id.id)
