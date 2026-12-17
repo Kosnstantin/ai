@@ -21,13 +21,20 @@ A typical agent workflow:
    - `limit` (optional): page size, 200 by default and at most; a value of 0
      or less, or past the cap, is treated as the maximum.
    - `offset` (optional): skip that many matching records.
-   - `order` (optional): e.g. `"name asc"`.
+   - `order` (optional): e.g. `"name asc"`. Defaults to `id` instead of
+     the model's potentially restricted default order.
 
    Relational fields come back as record ids, dates and datetimes as ISO-8601
    strings in UTC. `has_more` tells whether another page exists under the same
    domain and order; fields the call could not read are listed in
    `inaccessible_fields`, while forbidden or restricted fields are simply
    absent from the records.
+
+   Domains and ordering may only use fields the agent may read. Use record ids
+   or explicit readable relational paths for relations, for example
+   `[["parent_id", "=", 42]]` or `[["parent_id.name", "ilike", "acme"]]`.
+   Ordering by a relation is rejected. Odoo 17 does not support ordering
+   by a relational id (`parent_id.id`).
 
 Example `search_read` arguments:
 
